@@ -82,7 +82,7 @@ Agents and OpenAPI clients can use `https://YOUR-INSTANCE/openapi.json` with you
 
 ## Optional operation allowlist
 
-Edit [`access-policy.ts`](access-policy.ts) in your own copy, then rebuild and redeploy:
+Create your own copy with **Use this template**, edit [`access-policy.ts`](access-policy.ts), then rebuild and redeploy:
 
 ```ts
 export default {
@@ -97,7 +97,9 @@ Find operation IDs in [`catalog/openapi.json`](catalog/openapi.json). `/openapi.
 
 This limits operations, not projects, teams, query parameters or response fields. Permitting an operation permits all its accepted query variants, including side effects such as sandbox `resume=true`. Choose operations accordingly. Allowed bodies, statuses, errors and streams are not redacted or transformed. Encoded path separators, nested encoding and ambiguous path segments are rejected while the allowlist is active; use resource IDs instead of slash-containing URL identifiers.
 
-Only someone able to change and redeploy the server can change this policy. Keep those permissions and the upstream token away from constrained agents.
+Only someone able to change and redeploy the server can change this policy. Keep those permissions and the upstream token away from constrained agents: restrict who can push to your copy, and set both secrets for production only so a preview built from another branch cannot use them.
+
+With the allowlist enabled, the HTTP E2E test checks your list: `/openapi.json` shows exactly the allowed operations, and every other catalog operation returns 403 without reaching Vercel.
 
 ## Behavior
 

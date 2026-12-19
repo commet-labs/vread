@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import configuration from "../access-policy";
+import specification from "../catalog/openapi.json";
 
 const apiKey = "vercel_read_e2e_key_longer_than_32_characters";
 const authorization = `Bearer ${apiKey}`;
@@ -61,15 +62,26 @@ test("GET proxy preserves native HTTP contracts and rejects every other method",
     const spec = await (await fetch(`${origin}/openapi.json`)).json();
     assert.equal(spec.info.title, "VRead");
     if (configuration.enabled) {
-      assert.deepEqual(Object.keys(spec.paths).sort(), [
-        "/v10/projects",
-        "/v13/deployments/{idOrUrl}",
-      ]);
+      const catalog = Object.entries(specification.paths);
+      const allowedPaths = catalog
+        .filter(([, entry]) =>
+          configuration.allowedOperations.includes(entry.get.operationId),
+        )
+        .map(([path]) => path);
+      assert.deepEqual(
+        Object.keys(spec.paths).sort(),
+        [...allowedPaths].sort(),
+      );
+      const fillParameters = (path: string, value: string) =>
+        path.replace(/\{[^}]+\}/g, value);
       for (const path of [
+        ...catalog
+          .filter(([path]) => !allowedPaths.includes(path))
+          .map(([path]) => fillParameters(path, "example")),
+        ...allowedPaths
+          .filter((path) => path.includes("{"))
+          .map((path) => fillParameters(path, "a%252fb")),
         "/v9/projects",
-        "/v1/projects/example/env/example",
-        "/v2/sandboxes/example?resume=true",
-        "/v13/deployments/a%252fb",
         "/undocumented",
       ]) {
         const blocked = await fetch(`${origin}${path}`, {
@@ -82,22 +94,22 @@ test("GET proxy preserves native HTTP contracts and rejects every other method",
         );
       }
       assert.equal(logs.includes("UPSTREAM_FIXTURE"), false);
-      const allowed = await fetch(
-        `${origin}/v10/projects?limit=1&repeat=a&repeat=b`,
-        {
-          headers: { authorization },
-        },
-      );
+      const [firstAllowedPath] = allowedPaths;
+      if (firstAllowedPath === undefined) return;
+      const allowedUrl = `${origin}${fillParameters(firstAllowedPath, "example")}`;
+      const allowed = await fetch(`${allowedUrl}?limit=1&repeat=a&repeat=b`, {
+        headers: { authorization },
+      });
       assert.equal(allowed.status, 200);
       assert.equal(allowed.headers.get("etag"), '"fixture"');
       assert.equal(
         await allowed.text(),
         '{ "id": "prj_fixture", "env": [{"value":"unchanged"}], "token": "unchanged" }\n',
       );
-      assert.equal((await fetch(`${origin}/v10/projects`)).status, 401);
+      assert.equal((await fetch(allowedUrl)).status, 401);
       assert.equal(
         (
-          await fetch(`${origin}/v10/projects`, {
+          await fetch(allowedUrl, {
             method: "POST",
             headers: { authorization },
           })
